@@ -58,7 +58,10 @@
       const email = el.querySelector("#tbxEmail").value.trim().toLowerCase(), pass = el.querySelector("#tbxPass").value, m = el.querySelector("#tbxMsg");
       if (!email || pass.length < 8) { m.className = "msg"; m.textContent = "Escribe tu email y una contraseña nueva de al menos 8 caracteres, y vuelve a pulsar."; return; }
       const { data, error } = await sb.auth.signUp({ email, password: pass, options: { emailRedirectTo: location.origin + location.pathname } });
-      if (error) { m.className = "msg"; m.textContent = /registered|already/i.test(error.message) ? "Ya tienes cuenta: entra con tu contraseña o usa «He olvidado la contraseña»." : "Este email no está autorizado. Pide al administrador que te añada al equipo."; return; }
+      if (error) { m.className = "msg"; const t = String(error.message || "");
+        m.textContent = /registered|already/i.test(t) ? "Ya tienes cuenta: entra con tu contraseña. Si no la recuerdas, pide al administrador que te ponga una nueva."
+          : /sending|email address not authorized|rate limit|smtp/i.test(t) ? "No se pudo enviar el email de activación. Pide al administrador que te cree el usuario en Supabase (Authentication → Users → Add user)."
+          : "Este email no está autorizado. Pide al administrador que te añada al equipo."; return; }
       if (data.session) { start(data.session); return; }
       m.className = "msg ok"; m.textContent = "Te hemos enviado un email: ábrelo y pulsa el enlace para activar tu cuenta.";
     });
@@ -74,7 +77,7 @@
       const email = el.querySelector("#tbxEmail").value.trim(); const m = el.querySelector("#tbxMsg");
       if (!email) { m.textContent = "Escribe tu email y vuelve a pulsar."; return; }
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-      m.className = error ? "msg" : "msg ok"; m.textContent = error ? "No se pudo enviar el email." : "Te hemos enviado un email para cambiar la contraseña.";
+      m.className = error ? "msg" : "msg ok"; m.textContent = error ? "No se pudo enviar el email. Pide al administrador que te ponga una contraseña nueva en Supabase (Authentication → Users)." : "Te hemos enviado un email para cambiar la contraseña. Si no llega en unos minutos, pide al administrador que te ponga una nueva.";
     });
   }
 
@@ -88,6 +91,27 @@
       if (error) { el.querySelector("#tbxMsg").textContent = "No se pudo guardar: " + error.message; return; }
       const s = await sb.auth.getSession(); start(s.data.session);
     });
+  }
+
+  function showChangePassword() {
+    const el = overlay(`<h1>Cambiar mi contraseña</h1>
+      <form id="tbxChg" style="display:grid;gap:12px">
+        <label>Contraseña nueva (mínimo 8 caracteres)<input id="tbxC1" type="password" minlength="8" autocomplete="new-password" required></label>
+        <label>Repítela<input id="tbxC2" type="password" minlength="8" autocomplete="new-password" required></label>
+        <button type="submit">Guardar</button>
+        <button type="button" id="tbxCancel" style="background:transparent;color:#a3a89d;border:1px solid #444">Cancelar</button>
+        <div class="msg" id="tbxMsg"></div></form>`);
+    el.querySelector("#tbxCancel").addEventListener("click", closeOverlay);
+    el.querySelector("#tbxChg").addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const p1 = el.querySelector("#tbxC1").value, p2 = el.querySelector("#tbxC2").value, m = el.querySelector("#tbxMsg");
+      if (p1 !== p2) { m.className = "msg"; m.textContent = "Las dos contraseñas no coinciden."; return; }
+      const { error } = await sb.auth.updateUser({ password: p1 });
+      if (error) { m.className = "msg"; m.textContent = /different|same/i.test(error.message) ? "Pon una contraseña distinta de la actual." : "No se pudo guardar: " + error.message; return; }
+      m.className = "msg ok"; m.textContent = "Contraseña cambiada. La próxima vez entra con la nueva.";
+      setTimeout(closeOverlay, 1500);
+    });
+    el.querySelector("#tbxC1").focus();
   }
 
   let started = false;
@@ -113,7 +137,9 @@
     const top = document.querySelector(".top");
     if (top && !top.querySelector(".tbx-logout")) {
       const b = document.createElement("button"); b.className = "tbx-logout"; b.textContent = "Salir"; b.title = session.user.email;
-      b.addEventListener("click", () => sb.auth.signOut()); top.appendChild(b);
+      b.addEventListener("click", () => sb.auth.signOut());
+      const pw = document.createElement("button"); pw.className = "tbx-logout"; pw.textContent = "Mi contraseña"; pw.title = "Cambiar mi contraseña";
+      pw.addEventListener("click", showChangePassword); top.appendChild(pw); top.appendChild(b);
     }
     subscribeRealtime();
     resolveReady();
